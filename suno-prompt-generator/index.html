@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LuxRise — Suno Prompt Generator</title>
+<style>
+  :root {
+    --bg: #0a0908;
+    --panel: #14120f;
+    --panel-raised: #1c1915;
+    --line: #2c2820;
+    --text: #f0ece2;
+    --muted: #8f8879;
+    --drift: #6fb0d9;
+    --current: #4fb8a0;
+    --bloom: #e0a15c;
+    --field: #a89bc4;
+    --wire: #3a352b;
+    --shadow: 0 24px 60px -30px rgba(0,0,0,0.75);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Charter", "Bitstream Charter", "Sitka Text", Georgia, serif;
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse 55% 40% at 8% -8%, rgba(111,176,217,0.09), transparent),
+      radial-gradient(ellipse 45% 35% at 105% 8%, rgba(224,161,92,0.08), transparent);
+    background-repeat: no-repeat;
+  }
+
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 40px 28px 64px;
+  }
+
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 30px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+  }
+
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-live, var(--drift));
+    font-weight: 500;
+  }
+
+  h1 {
+    font-weight: 600;
+    font-size: clamp(28px, 4vw, 38px);
+    margin: 2px 0 2px;
+    text-wrap: balance;
+    letter-spacing: 0.005em;
+  }
+
+  .sub {
+    color: var(--muted);
+    font-size: 14.5px;
+    max-width: 66ch;
+    line-height: 1.6;
+  }
+
+  canvas#wave {
+    position: absolute;
+    right: 0;
+    top: 4px;
+    width: 220px;
+    height: 44px;
+    opacity: 0.5;
+  }
+  @media (max-width: 720px) { canvas#wave { display: none; } }
+
+  .rulebar {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .rulebar b { color: var(--text); font-weight: 600; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(320px, 420px) 1fr;
+    gap: 26px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+
+  .panel-title {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+
+  /* texture grid — primary control */
+  .texture-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+  .texture-btn {
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    color: var(--text);
+    border-radius: 12px;
+    padding: 14px 12px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease;
+  }
+  .texture-btn:hover { transform: translateY(-1px); }
+  .texture-btn .tname {
+    font-weight: 700;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .texture-btn .tname .led { width: 7px; height: 7px; border-radius: 50%; background: var(--wire); }
+  .texture-btn .tdesc { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+  .texture-btn.drift.active { border-color: var(--drift); background: color-mix(in srgb, var(--drift) 15%, var(--panel-raised)); }
+  .texture-btn.drift.active .led { background: var(--drift); box-shadow: 0 0 8px var(--drift); }
+  .texture-btn.current.active { border-color: var(--current); background: color-mix(in srgb, var(--current) 15%, var(--panel-raised)); }
+  .texture-btn.current.active .led { background: var(--current); box-shadow: 0 0 8px var(--current); }
+  .texture-btn.bloom.active { border-color: var(--bloom); background: color-mix(in srgb, var(--bloom) 15%, var(--panel-raised)); }
+  .texture-btn.bloom.active .led { background: var(--bloom); box-shadow: 0 0 8px var(--bloom); }
+  .texture-btn.field.active { border-color: var(--field); background: color-mix(in srgb, var(--field) 15%, var(--panel-raised)); }
+  .texture-btn.field.active .led { background: var(--field); box-shadow: 0 0 8px var(--field); }
+
+  /* mood — secondary, compact segmented control */
+  .mood-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel-raised);
+  }
+  .mood-seg {
+    flex: 1;
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 8px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    background: transparent;
+    border: none;
+  }
+  .mood-seg.active { background: var(--panel); color: var(--text); }
+
+  .field { margin-top: 18px; }
+  .field-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .field-label {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--muted);
+  }
+  .field select {
+    width: 100%;
+    background: var(--panel-raised);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 9px 10px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 13px;
+  }
+  .field select:focus-visible { outline: 2px solid var(--accent-live); outline-offset: 1px; }
+
+  .shuffle-row { display: flex; gap: 8px; margin-top: 18px; }
+  .shuffle-btn, .randomize-all {
+    border: 1px dashed var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: 1;
+    letter-spacing: 0.02em;
+  }
+  .shuffle-btn:hover, .randomize-all:hover { border-color: var(--accent-live); color: var(--text); }
+
+  /* output side */
+  .output-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; gap: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    padding: 5px 10px 5px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .chip .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .chip b { color: var(--text); font-weight: 600; }
+
+  .copy-btn {
+    border: none;
+    background: var(--accent-live);
+    color: #0a0908;
+    font-weight: 700;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    padding: 10px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    flex: none;
+    white-space: nowrap;
+  }
+  .copy-btn.copied { background: #d7d2c4; }
+
+  .prompt-slate {
+    background: var(--panel-raised);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+    font-size: 13.5px;
+    line-height: 1.75;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    min-height: 90px;
+  }
+
+  .workspace-block {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent-live) 8%, var(--panel-raised));
+  }
+  .workspace-block .ws-label {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .workspace-block .ws-value {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--accent-live);
+    letter-spacing: 0.01em;
+  }
+  .tag-copy {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .tag-copy:hover { color: var(--text); border-color: var(--accent-live); }
+  .tag-copy.copied { color: var(--accent-live); border-color: var(--accent-live); }
+
+  .footnote {
+    margin-top: 18px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.65;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+  .footnote b { color: var(--text); }
+  .footnote ul { margin: 6px 0 0; padding-left: 18px; }
+  .footnote li { margin-bottom: 3px; }
+
+  ::selection { background: color-mix(in srgb, var(--accent-live) 30%, transparent); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <canvas id="wave" width="440" height="88"></canvas>
+    <div class="eyebrow">LuxRise · Ambient Catalog</div>
+    <h1>Suno Prompt Generator</h1>
+    <p class="sub">Texture is the audio identity — it's what lets tracks blend into one mix. Sleep vs. focus only decides which frequency plays under it. No manifestation keywords here; those belong on the playlist title, not the audio prompt.</p>
+    <div class="rulebar">
+      <span><b>One texture</b> = one Suno Workspace = one local folder.</span>
+      <span><b>No percussion.</b> No vocals. Instrumental only.</span>
+      <span><b>Frequency</b> is the SEO lever, not the vibe.</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <p class="panel-title">Texture — primary</p>
+      <div class="texture-grid" id="textureGrid"></div>
+
+      <p class="panel-title">Mood (sets default frequency)</p>
+      <div class="mood-row" id="moodRow"></div>
+
+      <div class="field">
+        <div class="field-head"><span class="field-label">Frequency (Hz)</span></div>
+        <select id="freqSelect"></select>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><span class="field-label">Detail phrase</span></div>
+        <select id="detailSelect"></select>
+      </div>
+
+      <div class="shuffle-row">
+        <button class="shuffle-btn" id="shuffleDetail">⟲ Shuffle detail</button>
+        <button class="randomize-all" id="randomAll">⟲ Randomize all</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="output-head">
+        <div>
+          <p class="panel-title" style="margin-bottom:10px;">Active prompt</p>
+          <div class="chips" id="chips"></div>
+        </div>
+        <button class="copy-btn" id="copyBtn">Copy prompt</button>
+      </div>
+      <div class="prompt-slate" id="promptOut"></div>
+
+      <div class="workspace-block">
+        <div>
+          <div class="ws-label">Workspace / folder name</div>
+          <div class="ws-value" id="wsOut"></div>
+        </div>
+        <button class="tag-copy" id="wsCopyBtn">copy name</button>
+      </div>
+
+      <p class="footnote">
+        <b>Constraints —</b>
+        <ul>
+          <li>These 4 textures are the full set for now: Drift, Current, Bloom, Field. Don't invent a 5th mid-catalog — add one deliberately, catalog-wide, if it ever comes to that.</li>
+          <li>Everything generated under one texture goes in that texture's Suno Workspace and local folder — never mix textures inside one folder or one mix.</li>
+          <li>Frequency and detail phrase are the only things that vary track-to-track inside a texture.</li>
+          <li>Titles/playlist naming (Manifest, Abundance, Raise Your Vibration…) happen later, on the video/playlist — never in the audio prompt itself, since Suno can't render an abstract concept into different audio.</li>
+        </ul>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var TEXTURES = {
+    drift:   { label: 'Drift',   accent: 'var(--drift)',   desc: 'cool, glacial, deep-space movement', details: ['slow cosmic descent', 'cool orbital hush', 'distant glacial hum', 'weightless drifting calm'] },
+    current: { label: 'Current', accent: 'var(--current)', desc: 'warm, flowing, water-like pulse',     details: ['flowing analog tide', 'gentle low-end pulse', 'warm tidal sway', 'slow rolling current'] },
+    bloom:   { label: 'Bloom',   accent: 'var(--bloom)',   desc: 'slow swelling, brightening arc',      details: ['slow swelling arc', 'warm and soft', 'gentle brightening bloom', 'unfolding dawn glow'] },
+    field:   { label: 'Field',   accent: 'var(--field)',   desc: 'sparse, spacious, minimal movement',  details: ['sparse spacious pad', 'minimal movement', 'wide open stillness', 'faint suspended air'] }
+  };
+
+  var MOODS = {
+    sleep: { label: 'Sleep', word: 'deep sleep', freqs: [432, 396], extra: 'soft subharmonic bass' },
+    focus: { label: 'Focus', word: 'focus', freqs: [528, 741], extra: 'clean and spacious' }
+  };
+
+  var state = { texture: 'drift', mood: 'sleep', freq: 432, detail: 0 };
+
+  var textureGrid = document.getElementById('textureGrid');
+  var moodRow = document.getElementById('moodRow');
+  var freqSelect = document.getElementById('freqSelect');
+  var detailSelect = document.getElementById('detailSelect');
+  var chipsEl = document.getElementById('chips');
+  var outEl = document.getElementById('promptOut');
+  var wsOut = document.getElementById('wsOut');
+  var copyBtn = document.getElementById('copyBtn');
+  var wsCopyBtn = document.getElementById('wsCopyBtn');
+
+  function setAccentVar() {
+    document.documentElement.style.setProperty('--accent-live', TEXTURES[state.texture].accent);
+  }
+
+  function renderTextures() {
+    textureGrid.innerHTML = '';
+    Object.keys(TEXTURES).forEach(function (key) {
+      var t = TEXTURES[key];
+      var btn = document.createElement('button');
+      btn.className = 'texture-btn ' + key + (state.texture === key ? ' active' : '');
+      btn.innerHTML =
+        '<div class="tname"><span class="led"></span>' + t.label + '</div>' +
+        '<div class="tdesc">' + t.desc + '</div>';
+      btn.addEventListener('click', function () {
+        state.texture = key;
+        state.detail = 0;
+        setAccentVar();
+        renderTextures();
+        renderDetail();
+        buildPrompt();
+      });
+      textureGrid.appendChild(btn);
+    });
+  }
+
+  function renderMood() {
+    moodRow.innerHTML = '';
+    Object.keys(MOODS).forEach(function (key) {
+      var m = MOODS[key];
+      var btn = document.createElement('button');
+      btn.className = 'mood-seg' + (state.mood === key ? ' active' : '');
+      btn.textContent = m.label;
+      btn.addEventListener('click', function () {
+        state.mood = key;
+        state.freq = MOODS[key].freqs[0];
+        renderMood();
+        renderFreq();
+        buildPrompt();
+      });
+      moodRow.appendChild(btn);
+    });
+  }
+
+  function renderFreq() {
+    var freqs = MOODS[state.mood].freqs;
+    freqSelect.innerHTML = freqs.map(function (f) {
+      return '<option value="' + f + '"' + (state.freq === f ? ' selected' : '') + '>' + f + 'Hz</option>';
+    }).join('');
+    freqSelect.onchange = function () {
+      state.freq = parseInt(freqSelect.value, 10);
+      buildPrompt();
+    };
+  }
+
+  function renderDetail() {
+    var details = TEXTURES[state.texture].details;
+    detailSelect.innerHTML = details.map(function (d, i) {
+      return '<option value="' + i + '"' + (state.detail === i ? ' selected' : '') + '>' + d + '</option>';
+    }).join('');
+    detailSelect.onchange = function () {
+      state.detail = parseInt(detailSelect.value, 10);
+      buildPrompt();
+    };
+  }
+
+  function buildPrompt() {
+    var texture = TEXTURES[state.texture];
+    var mood = MOODS[state.mood];
+    var detail = texture.details[state.detail];
+    var prompt = state.freq + 'Hz ' + mood.word + ' ambient, ' + texture.label.toLowerCase() +
+      ' pad drone, ' + detail + ', ' + mood.extra + ', no percussion, no vocals, instrumental';
+    outEl.textContent = prompt;
+    wsOut.textContent = texture.label;
+
+    chipsEl.innerHTML =
+      '<span class="chip"><span class="dot" style="background:' + texture.accent + '"></span>Texture: <b>' + texture.label + '</b></span>' +
+      '<span class="chip"><span class="dot" style="background:' + texture.accent + '"></span>Mood: <b>' + mood.label + '</b></span>' +
+      '<span class="chip"><span class="dot" style="background:' + texture.accent + '"></span>Freq: <b>' + state.freq + 'Hz</b></span>';
+  }
+
+  function copyText(text, btn, restoreLabel) {
+    var done = function () {
+      btn.textContent = 'copied ✓';
+      btn.classList.add('copied');
+      setTimeout(function () { btn.textContent = restoreLabel; btn.classList.remove('copied'); }, 1300);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text, done); });
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    done();
+  }
+
+  copyBtn.addEventListener('click', function () { copyText(outEl.textContent, copyBtn, 'Copy prompt'); });
+  wsCopyBtn.addEventListener('click', function () { copyText(wsOut.textContent, wsCopyBtn, 'copy name'); });
+
+  document.getElementById('shuffleDetail').addEventListener('click', function () {
+    var details = TEXTURES[state.texture].details;
+    var next;
+    do { next = Math.floor(Math.random() * details.length); } while (next === state.detail && details.length > 1);
+    state.detail = next;
+    renderDetail();
+    buildPrompt();
+  });
+
+  document.getElementById('randomAll').addEventListener('click', function () {
+    var tkeys = Object.keys(TEXTURES);
+    var mkeys = Object.keys(MOODS);
+    state.texture = tkeys[Math.floor(Math.random() * tkeys.length)];
+    state.mood = mkeys[Math.floor(Math.random() * mkeys.length)];
+    state.freq = MOODS[state.mood].freqs[Math.floor(Math.random() * MOODS[state.mood].freqs.length)];
+    state.detail = Math.floor(Math.random() * TEXTURES[state.texture].details.length);
+    setAccentVar();
+    renderTextures();
+    renderMood();
+    renderFreq();
+    renderDetail();
+    buildPrompt();
+  });
+
+  setAccentVar();
+  renderTextures();
+  renderMood();
+  renderFreq();
+  renderDetail();
+  buildPrompt();
+
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var canvas = document.getElementById('wave');
+  if (canvas && canvas.getContext) {
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width, h = canvas.height;
+    var t = 0;
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(240,236,226,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (var x = 0; x <= w; x += 4) {
+        var y = h / 2 + Math.sin((x * 0.045) + t) * (h * 0.18) * Math.sin(x * 0.006 + t * 0.4);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (!reduceMotion) { t += 0.035; requestAnimationFrame(draw); }
+    }
+    draw();
+  }
+})();
+</script>
+
+</body>
+</html>
